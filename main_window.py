@@ -34,27 +34,57 @@ class AudioOutputError(Exception):
 
 
 def get_output_devices(audio):
-    # WindowsではVOICEVOXの標準音声形式を扱えるDirectSoundを優先する。
+    # Windowsの出力先指定には、音声信号の出力を確認したMMEを使う。
     try:
-        host = audio.get_host_api_info_by_type(pyaudio.paDirectSound)
+        host = audio.get_host_api_info_by_type(pyaudio.paMME)
     except OSError:
-        host = audio.get_default_host_api_info()
+        return get_output_device_indices(audio, audio.get_default_host_api_info())
 
+    devices = get_output_device_indices(audio, host)
+    try:
+        direct_sound = audio.get_host_api_info_by_type(pyaudio.paDirectSound)
+    except OSError:
+        return devices
+
+    # MMEのデバイス名は31文字まで。対応が一意な場合はフルネームを使う。
+    full_names = {}
+    for _, name in get_output_device_indices(audio, direct_sound):
+        prefix = name[:31]
+        full_names[prefix] = None if prefix in full_names else name
+    return {
+        (api, full_names.get(name) or name): index
+        for (api, name), index in devices.items()
+    }
+
+
+def get_output_device_indices(audio, host):
     devices = {}
+    host_type = host["type"]
     for i in range(host["deviceCount"]):
         device = audio.get_device_info_by_host_api_device_index(host["index"], i)
         index = device["index"]
         if device["maxOutputChannels"] <= 0:
             continue
-        # DirectSoundの既定デバイスは「システム既定」と同じ出力先を指す。
-        if host["type"] == pyaudio.paDirectSound and index == host["defaultOutputDevice"]:
+        name = device["name"]
+        # Windowsの既定出力を参照する別名はメニュー先頭の「システム既定」にまとめる。
+        if host_type == pyaudio.paMME and name.endswith(" - Output"):
+            continue
+        if host_type == pyaudio.paDirectSound and index == host["defaultOutputDevice"]:
             continue
 
-        key = (host["type"], device["name"])
+        key = (host_type, name)
         # 同名のデバイスは再列挙時に区別できない。
         devices[key] = None if key in devices else index
 
     return {key: index for key, index in devices.items() if index is not None}
+
+
+def resolve_output_device(device, devices):
+    if device is not None and device[0] == pyaudio.paDirectSound:
+        mme_device = (pyaudio.paMME, device[1])
+        if mme_device in devices:
+            return mme_device
+    return device
 
 
 class MainWindow:
@@ -206,7 +236,7 @@ class MainWindow:
         finally:
             self.audio_lock.release()
 
-        selected = App.settings.get_output_device()
+        selected = resolve_output_device(App.settings.get_output_device(), devices)
         self.output_device_options = [None, *devices]
         labels = ["システム既定", *(name for _, name in devices)]
         if selected is not None and selected not in devices:
@@ -631,7 +661,8 @@ class MainWindow:
             try:
                 output_index = None
                 if selected is not None:
-                    output_index = get_output_devices(audio).get(selected)
+                    devices = get_output_devices(audio)
+                    output_index = devices.get(resolve_output_device(selected, devices))
                     if output_index is None:
                         raise AudioOutputError(f"Output device is unavailable: {selected[1]}")
 
