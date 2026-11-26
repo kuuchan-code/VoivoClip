@@ -106,17 +106,16 @@ class MainWindow:
         self.icon_repeat = self.load_icon(self.resource_path("image/repeat.png"))
         self.icon_repeat_gray = self.load_icon(self.resource_path("image/repeat_gray.png"))
 
+        self.speaker_label = ttk.Label(self.root, text="話者")
         self.speaker_combo = self.create_speaker_combo()
-        self.output_device_frame = ttk.Frame(self.root)
-        ttk.Label(self.output_device_frame, text="出力先").pack(side=tk.LEFT, padx=(0, 5))
+        self.output_device_label = ttk.Label(self.root, text="出力先")
         self.output_device_combo = ttk.Combobox(
-            self.output_device_frame, width=35, state="readonly",
+            self.root, width=35, state="readonly",
             postcommand=self.refresh_output_devices)
-        self.output_device_combo.pack(side=tk.LEFT)
         self.output_device_combo.bind("<<ComboboxSelected>>", self.output_device_changed)
         self.refresh_output_devices()
         self.speed_label = self.create_speed_label()
-        self.speed_scale = self.crate_speed_scale()
+        self.speed_scale = self.create_speed_scale()
         self.button_frame = tk.Frame(self.root)
         self.start_button = self.create_start_button()
         self.stop_button = self.create_stop_button()
@@ -225,11 +224,11 @@ class MainWindow:
 
     # 話速ラベルを作成する
     def create_speed_label(self):
-        label = tk.Label(self.root, text=f"話速：{App.settings.get_speed_scale():.1f}")
+        label = ttk.Label(self.root, text=f"話速 {App.settings.get_speed_scale():.1f}")
         return label
 
     # 話速スケールを作成する
-    def crate_speed_scale(self):
+    def create_speed_scale(self):
         scale = tk.Scale(self.root, from_=0.5, to=2.0, resolution=0.1, length=200,
                          orient=tk.HORIZONTAL, showvalue=False, command=self.update_speed_label)
         scale.set(App.settings.get_speed_scale())
@@ -257,6 +256,7 @@ class MainWindow:
     # 音声設定フレームを作成する
     def create_audio_settings_frame(self):
         frame = ttk.LabelFrame(self.root, text="音声設定")
+        frame.columnconfigure(1, weight=1)
         settings = App.settings.get_audio_query_setting_parameters()
         self.pause_length_auto = tk.BooleanVar(value=settings["pause_length"] is None)
 
@@ -272,7 +272,7 @@ class MainWindow:
             value_label = tk.Label(frame, text="", width=5, anchor="e")
 
             label.grid(row=row, column=0, padx=5, pady=2, sticky="w")
-            scale.grid(row=row, column=1, padx=5, pady=2, sticky="w")
+            scale.grid(row=row, column=1, padx=5, pady=2, sticky="ew")
             value_label.grid(row=row, column=2, padx=5, pady=2, sticky="e")
 
             self.audio_param_controls[name] = {
@@ -298,17 +298,23 @@ class MainWindow:
 
     # ウィジェットを配置する
     def layout(self):
-        self.speaker_combo.grid(row=0, column=0, padx=5, pady=5, columnspan=8, sticky="w")
-        self.output_device_frame.grid(row=1, column=0, columnspan=8, padx=5, pady=5, sticky="w")
-        self.speed_label.grid(row=2, column=0, padx=5, pady=5, columnspan=2, sticky="w")
-        self.speed_scale.grid(row=2, column=2, padx=5, pady=5, columnspan=6, sticky="w")
-        self.button_frame.grid(row=3, column=0, columnspan=8, padx=5, pady=5, sticky="w")
-        self.start_button.pack(side=tk.LEFT, padx=(0, 8))
-        self.stop_button.pack(side=tk.LEFT, padx=(0, 8))
+        self.root.columnconfigure(1, weight=1)
+        rows = (
+            (self.speaker_label, self.speaker_combo),
+            (self.output_device_label, self.output_device_combo),
+            (self.speed_label, self.speed_scale),
+        )
+        for row, (label, control) in enumerate(rows):
+            label.grid(row=row, column=0, padx=(5, 8), pady=5, sticky="w")
+            control.grid(row=row, column=1, padx=(0, 5), pady=5, sticky="ew")
+
+        self.button_frame.grid(row=3, column=0, columnspan=2, padx=5, pady=5, sticky="ew")
+        self.start_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+        self.stop_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
         self.repeat_button.pack(side=tk.LEFT)
 
-        self.details_button.grid(row=4, column=0, columnspan=8, padx=5, pady=2, sticky="ew")
-        self.audio_settings_frame.grid(row=5, column=0, columnspan=8, padx=5, pady=5, sticky="w")
+        self.details_button.grid(row=4, column=0, columnspan=2, padx=5, pady=2, sticky="ew")
+        self.audio_settings_frame.grid(row=5, column=0, columnspan=2, padx=5, pady=5, sticky="ew")
         if not self.details_expanded:
             self.audio_settings_frame.grid_remove()
 
@@ -324,7 +330,7 @@ class MainWindow:
     # 話速ラベルの表示を更新する
     def update_speed_label(self, value):
         speed_scale = float(value)
-        self.speed_label.config(text=f"話速：{speed_scale:.1f}")
+        self.speed_label.config(text=f"話速 {speed_scale:.1f}")
         App.settings.set_speed_scale(speed_scale)
 
     # 話速スケールの変更イベントハンドラ
