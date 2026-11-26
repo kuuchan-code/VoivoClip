@@ -116,15 +116,8 @@ class MainWindow:
         self.pause_length_auto = None
 
         self.root = tk.Tk()
+        self.root.withdraw()
         self.root.report_callback_exception = self.handle_tk_exception
-        window_width = 410
-        window_height = 380
-        screen_width = self.root.winfo_screenwidth()
-        screen_height = self.root.winfo_screenheight()
-        position_right = int(screen_width - window_width - 20)
-        position_down = int(screen_height - window_height - 100)
-        self.root.geometry(f"{window_width}x{window_height}+{position_right}+{position_down}")
-
         self.root.resizable(False, False)
         self.root.title(f"{APP_NAME} {APP_VERSION}")
         self.root.iconbitmap(self.resource_path("image/application.ico"))
@@ -196,8 +189,10 @@ class MainWindow:
 
     # ウィンドウを表示する
     def show(self):
-        self.root.after(100, self.read_monitoring_thread_message, self.queue)
         self.layout()
+        self.root.update_idletasks()
+        self.root.deiconify()
+        self.root.after(100, self.read_monitoring_thread_message, self.queue)
         self.root.mainloop()
 
     # アイコンを読み込む
@@ -348,8 +343,8 @@ class MainWindow:
         if not self.details_expanded:
             self.audio_settings_frame.grid_remove()
 
-        self.update_window_geometry(initial=True)
         self.change_button_state()
+        self.update_window_geometry(initial=True)
 
     # 話者ドロップダウンリストの変更イベントハンドラ
     def speaker_changed(self, evnet):
