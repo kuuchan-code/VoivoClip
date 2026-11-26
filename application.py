@@ -11,7 +11,7 @@ import os
 import sys
 from tkinter import messagebox
 
-from app_logging import get_logger, setup_logging
+from app_logging import get_application_directory, get_logger, setup_logging
 from settings import Settings
 from voicevox import Voicevox
 from voicevox_api import VoicevoxAPI, VoicevoxAPIError
@@ -35,8 +35,12 @@ class Application:
     def start(self):
         self.set_dpi_awareness()
 
+        default_setting = SETTING_FILE
+        if getattr(sys, "frozen", False):
+            default_setting = str(get_application_directory() / SETTING_FILE)
+
         parser = argparse.ArgumentParser(description=f"{APP_NAME} {APP_VERSION}")
-        parser.add_argument("--setting", type=str, default=SETTING_FILE, help="設定ファイル名")
+        parser.add_argument("--setting", type=str, default=default_setting, help="設定ファイル名")
         args = parser.parse_args()
 
         self.print_apptitle()

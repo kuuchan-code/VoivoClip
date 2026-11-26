@@ -63,6 +63,12 @@ VOICEVOXを起動してから VoivoClip.exe または VoivoClipNC.exe をダブ�
 VoivoClip.exe はコンソールも一緒に起動するバージョンで、VoivoClipNC.exe はコンソールが起動しないバージョンです。  
 ※VOICEVOXが起動していない状態でアプリを開始すると、自動的にVOICEVOXを起動しようと試みます。
 
+#### ソースからEXEを作る場合
+
+Windowsでuvをインストールし、プロジェクトフォルダで `buildnc.bat` を実行すると `dist\VoivoClipNC.exe` ができます。コンソール付きのEXEを作る場合は `build.bat` を実行してください。
+
+EXEは同じフォルダの `settings.json` を使います。Python版の設定を引き継ぐ場合は、EXEを初めて起動する前にそのファイルをEXEと同じフォルダにコピーしてください。
+
 ### 🛩️ Pythonで実行する場合
 
 #### 1. プロジェクト用のフォルダの作成

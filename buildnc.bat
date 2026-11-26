@@ -1,5 +1,7 @@
 @echo off
-"%~dp0venv\Scripts\pyinstaller.exe" ^
+setlocal
+pushd "%~dp0" || exit /b 1
+uv run --locked --group build pyinstaller ^
   --noconfirm ^
   --clean ^
   --onefile ^
@@ -10,3 +12,6 @@
   --add-data "%~dp0image:image" ^
   --specpath "%~dp0build" ^
   "%~dp0application.py"
+set "build_exit_code=%errorlevel%"
+popd
+exit /b %build_exit_code%
