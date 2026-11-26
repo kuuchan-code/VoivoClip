@@ -29,6 +29,34 @@ from voicevox_api import VoicevoxAPI, VoicevoxAPIError
 App = None
 logger = get_logger(__name__)
 
+class AudioOutputError(Exception):
+    pass
+
+
+def get_output_devices(audio):
+    # WindowsではVOICEVOXの標準音声形式を扱えるDirectSoundを優先する。
+    try:
+        host = audio.get_host_api_info_by_type(pyaudio.paDirectSound)
+    except OSError:
+        host = audio.get_default_host_api_info()
+
+    devices = {}
+    for i in range(host["deviceCount"]):
+        device = audio.get_device_info_by_host_api_device_index(host["index"], i)
+        index = device["index"]
+        if device["maxOutputChannels"] <= 0:
+            continue
+        # DirectSoundの既定デバイスは「システム既定」と同じ出力先を指す。
+        if host["type"] == pyaudio.paDirectSound and index == host["defaultOutputDevice"]:
+            continue
+
+        key = (host["type"], device["name"])
+        # 同名のデバイスは再列挙時に区別できない。
+        devices[key] = None if key in devices else index
+
+    return {key: index for key, index in devices.items() if index is not None}
+
+
 class MainWindow:
     AUDIO_PARAMETER_SPECS = (
         {"name": "pitch_scale", "label": "高さ", "from": -0.15, "to": 0.15, "resolution": 0.01, "default": 0.0, "format": "{:.2f}"},
@@ -53,6 +81,7 @@ class MainWindow:
         self.speech_queue = queue.Queue()
         self.last_speech_text = ""
         self.lock = threading.Lock()
+        self.audio_lock = threading.Lock()
         self.audio_param_controls = {}
         self.pause_length_auto = None
 
@@ -78,6 +107,14 @@ class MainWindow:
         self.icon_repeat_gray = self.load_icon(self.resource_path("image/repeat_gray.png"))
 
         self.speaker_combo = self.create_speaker_combo()
+        self.output_device_frame = ttk.Frame(self.root)
+        ttk.Label(self.output_device_frame, text="出力先").pack(side=tk.LEFT, padx=(0, 5))
+        self.output_device_combo = ttk.Combobox(
+            self.output_device_frame, width=35, state="readonly",
+            postcommand=self.refresh_output_devices)
+        self.output_device_combo.pack(side=tk.LEFT)
+        self.output_device_combo.bind("<<ComboboxSelected>>", self.output_device_changed)
+        self.refresh_output_devices()
         self.speed_label = self.create_speed_label()
         self.speed_scale = self.crate_speed_scale()
         self.button_frame = tk.Frame(self.root)
@@ -152,6 +189,39 @@ class MainWindow:
         combo.current(current)
         combo.bind("<<ComboboxSelected>>", self.speaker_changed)
         return combo
+
+    def refresh_output_devices(self):
+        # 再生中に操作を待たせないよう、その間は直前の一覧を使う。
+        if not self.audio_lock.acquire(blocking=False):
+            return
+
+        try:
+            audio = pyaudio.PyAudio()
+            try:
+                devices = get_output_devices(audio)
+            finally:
+                audio.terminate()
+        except OSError:
+            logger.exception("Failed to list audio output devices")
+            devices = {}
+        finally:
+            self.audio_lock.release()
+
+        selected = App.settings.get_output_device()
+        self.output_device_options = [None, *devices]
+        labels = ["システム既定", *(name for _, name in devices)]
+        if selected is not None and selected not in devices:
+            self.output_device_options.append(selected)
+            labels.append(f"{selected[1]}（利用不可）")
+
+        self.output_device_combo.config(values=labels)
+        self.output_device_combo.current(self.output_device_options.index(selected))
+
+    def output_device_changed(self, event):
+        index = self.output_device_combo.current()
+        if index >= 0:
+            App.settings.set_output_device(self.output_device_options[index])
+            App.settings.save()
 
     # 話速ラベルを作成する
     def create_speed_label(self):
@@ -229,15 +299,16 @@ class MainWindow:
     # ウィジェットを配置する
     def layout(self):
         self.speaker_combo.grid(row=0, column=0, padx=5, pady=5, columnspan=8, sticky="w")
-        self.speed_label.grid(row=1, column=0, padx=5, pady=5, columnspan=2, sticky="w")
-        self.speed_scale.grid(row=1, column=2, padx=5, pady=5, columnspan=6, sticky="w")
-        self.button_frame.grid(row=2, column=0, columnspan=8, padx=5, pady=5, sticky="w")
+        self.output_device_frame.grid(row=1, column=0, columnspan=8, padx=5, pady=5, sticky="w")
+        self.speed_label.grid(row=2, column=0, padx=5, pady=5, columnspan=2, sticky="w")
+        self.speed_scale.grid(row=2, column=2, padx=5, pady=5, columnspan=6, sticky="w")
+        self.button_frame.grid(row=3, column=0, columnspan=8, padx=5, pady=5, sticky="w")
         self.start_button.pack(side=tk.LEFT, padx=(0, 8))
         self.stop_button.pack(side=tk.LEFT, padx=(0, 8))
         self.repeat_button.pack(side=tk.LEFT)
 
-        self.details_button.grid(row=3, column=0, columnspan=8, padx=5, pady=2, sticky="ew")
-        self.audio_settings_frame.grid(row=4, column=0, columnspan=8, padx=5, pady=5, sticky="w")
+        self.details_button.grid(row=4, column=0, columnspan=8, padx=5, pady=2, sticky="ew")
+        self.audio_settings_frame.grid(row=5, column=0, columnspan=8, padx=5, pady=5, sticky="w")
         if not self.details_expanded:
             self.audio_settings_frame.grid_remove()
 
@@ -421,6 +492,9 @@ class MainWindow:
             elif signal == "voicevox api error":
                 message = "VOICEVOX と通信できませんでした"
                 messagebox.showerror(f"{APP_NAME}", message)
+            elif signal == "audio output error":
+                message = "音声を再生できませんでした。\nデバイスの接続と「出力先」を確認し、もう一度「開始」を押してください。"
+                messagebox.showerror(APP_NAME, message, parent=self.root)
             elif signal == "unexpected error":
                 message = "予期しない例外が発生しました"
                 messagebox.showerror(f"{APP_NAME}", message)
@@ -482,18 +556,22 @@ class MainWindow:
                     continue
 
                 self.queue.put("speech started")
-                lines = text.splitlines()
-                for line in lines:
-                    if not self.stop_event.is_set():
+                try:
+                    for line in text.splitlines():
+                        if self.stop_event.is_set():
+                            break
                         self.process_line(line)
-                    else:
-                        break
-                self.speech_queue.task_done()
+                finally:
+                    self.speech_queue.task_done()
                 self.queue.put("speech finished")
                 print()
         except VoicevoxAPIError:
             logger.exception("VOICEVOX API request failed")
             self.queue.put("voicevox api error")
+            self.stop_event.set()
+        except AudioOutputError:
+            logger.exception("Audio playback failed")
+            self.queue.put("audio output error")
             self.stop_event.set()
         except Exception:
             logger.exception("Speech queue processing failed")
@@ -534,40 +612,43 @@ class MainWindow:
             if key in query_json:
                 query_json[key] = value
         wave_data = VoicevoxAPI.synthesis(query_json, speaker_id)
-        self.play_sound(wave_data)
+        try:
+            self.play_sound(wave_data)
+        except OSError as error:
+            raise AudioOutputError("Could not play audio") from error
 
     # 音声データを再生する
     def play_sound(self, wave_data):
-        audio = None
-        stream = None
+        selected = App.settings.get_output_device()
+        with self.audio_lock, wave.open(io.BytesIO(wave_data), 'rb') as wave_file:
+            audio = pyaudio.PyAudio()
+            try:
+                output_index = None
+                if selected is not None:
+                    output_index = get_output_devices(audio).get(selected)
+                    if output_index is None:
+                        raise AudioOutputError(f"Output device is unavailable: {selected[1]}")
 
-        try:
-            with wave.open(io.BytesIO(wave_data), 'rb') as wave_file:
-                audio = pyaudio.PyAudio()
                 audio_format = audio.get_format_from_width(
                     wave_file.getsampwidth())
-
                 stream = audio.open(
                     format=audio_format,
                     channels=wave_file.getnchannels(),
                     rate=wave_file.getframerate(),
-                    output=True)
+                    output=True,
+                    output_device_index=output_index)
 
-                data = wave_file.readframes(1024)
-                while data != b'':
-                    if self.stop_event.is_set():
-                        break
-                    stream.write(data)
+                try:
                     data = wave_file.readframes(1024)
-                time.sleep(0.2)
-        finally:
-            try:
-                if stream is not None:
+                    while data and not self.stop_event.is_set():
+                        stream.write(data)
+                        data = wave_file.readframes(1024)
+                    time.sleep(0.2)
+                finally:
                     try:
                         if stream.is_active():
                             stream.stop_stream()
                     finally:
                         stream.close()
             finally:
-                if audio is not None:
-                    audio.terminate()
+                audio.terminate()

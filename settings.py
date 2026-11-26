@@ -45,6 +45,7 @@ class Settings:
         self._voicevox_install_path = Voicevox.DEFAULT_INSTALL_PATH
         self._replacements = []
         self._details_expanded = False
+        self._output_device = None
 
     # 話者ID
     def get_speaker_id(self):
@@ -143,6 +144,14 @@ class Settings:
         with self._lock:
             self._details_expanded = bool(value)
 
+    def get_output_device(self):
+        with self._lock:
+            return self._output_device
+
+    def set_output_device(self, device):
+        with self._lock:
+            self._output_device = device
+
     # 設定ファイルを保存する
     def save(self):
         with self._lock:
@@ -165,6 +174,7 @@ class Settings:
             setting["voicevox_install_path"] = self._voicevox_install_path
             setting["replacements"] = self._replacements
             setting["details_expanded"] = self._details_expanded
+            setting["output_device"] = self._output_device
             json.dump(setting, file, ensure_ascii=False, indent=4)
 
     # 設定ファイルを読み込む
@@ -191,6 +201,11 @@ class Settings:
                 self._voicevox_install_path = setting.get("voicevox_install_path", self._voicevox_install_path)
                 self._replacements = setting.get("replacements", self._replacements)
                 self._details_expanded = bool(setting.get("details_expanded", False))
+                device = setting.get("output_device")
+                self._output_device = None
+                if (isinstance(device, list) and len(device) == 2
+                        and type(device[0]) is int and isinstance(device[1], str)):
+                    self._output_device = tuple(device)
 
         if file_ver < Settings.FILE_VER:
             self._save_nolock()
